@@ -1,11 +1,10 @@
 [Unit]
-Description=Turn off K30 Pro screen and enable AW2015 pop-up LED breathing indicator on boot
+Description=Turn off K30 Pro screen backlight on boot
 After=lmi-power-keysd.service systemd-backlight@backlight:ae94000.dsi.0.service multi-user.target
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/lmi-power backlight off
-ExecStart=/usr/local/bin/lmi-led breathe white 100
 RemainAfterExit=yes
 
 [Install]

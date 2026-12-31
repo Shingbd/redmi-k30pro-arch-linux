@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Smart battery/charger LED daemon for Redmi K30 Pro (lmi) AW2015 pop-up LEDs.
+- Plugged in (online=1, capacity > 15%): white breathing
+- Unplugged  (online=0, capacity > 20%): yellow breathing
+- Low battery (capacity <= 20% unplugged, or <= 15%): steady red
+"""
+import glob, subprocess, time
+from pathlib import Path
+
+BAT_CAP = Path("/sys/class/power_supply/qcom-battery/capacity")
+CHG_ON  = Path("/sys/class/power_supply/pm8150b-charger/online")
+
+def rd_int(p, default):
+    try: return int(p.read_text().strip())
+    except Exception: return default
+
+def target_state():
+    cap = rd_int(BAT_CAP, 50)
+    online = rd_int(CHG_ON, 1)
+    if cap <= 15 or (online == 0 and cap <= 20):
+        return ("on", "red", "120")
+    if online == 0:
+        return ("breathe", "yellow", "90")
+    return ("breathe", "white", "90")
+
+def main():
+    last = None
+    while True:
+        st = target_state()
+        if st != last:
+            mode, color, br = st
+            r = subprocess.run(["/usr/local/bin/lmi-led", mode, color, br], capture_output=True, text=True)
+            if r.returncode == 0:
+                last = st
+        time.sleep(5)
+
+if __name__ == "__main__":
+    main()

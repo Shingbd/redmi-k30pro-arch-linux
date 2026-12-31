@@ -34,11 +34,19 @@
  	};
  
  	battery: battery {
-@@ -591,6 +593,33 @@
- 	status = "okay";
- };
+@@ -588,7 +590,39 @@
  
+ &gpi_dma1 {
+ 	qcom,gpi-ee-offset = <0x6000>;
++	status = "okay";
++};
++
 +&gpi_dma2 {
++	qcom,gpi-ee-offset = <0x6000>;
++	status = "okay";
++};
++
++&qupv3_id_2 {
 +	status = "okay";
 +};
 +
@@ -53,7 +61,7 @@
 +};
 +
 +&pm8150l_flash {
-+	status = "okay";
+ 	status = "okay";
 +
 +	led-0 {
 +		function = LED_FUNCTION_FLASH;
@@ -63,8 +71,6 @@
 +		flash-max-microamp = <1000000>;
 +		flash-max-timeout-us = <1280000>;
 +	};
-+};
-+
+ };
+ 
  &i2c3 {
- 	clock-frequency = <100000>;
- 	status = "okay";

@@ -2,13 +2,13 @@
 
 **中文** | [English](README_EN.md)
 
-将 **Redmi K30 Pro / POCO F2 Pro（代号 `lmi`，高通 SM8250 / 骁龙 865）** 刷入原生主线 **Linux 7.1 + Arch Linux ARM (`aarch64`)** 的完整实战仓库，包含 **6GB 内存表补丁、HyperOS 3 bootloader 直启打包脚本、纯净无闭源固件预编译镜像（Release `v1.0.0`）、固件自动提取/注入脚本、以及实机验证过的电源/功耗/升降摄像头呼吸灯工具**。
+将 **Redmi K30 Pro / POCO F2 Pro（代号 `lmi`，高通 SM8250 / 骁龙 865）** 刷入原生主线 **Linux 7.1 + Arch Linux ARM (`aarch64`)** 的完整实战仓库，包含 **6GB 内存表补丁、HyperOS 3 bootloader 直启打包脚本、纯净无闭源固件预编译镜像（Release `v1.0.1`）、固件自动提取/注入脚本、以及实机验证过的双升降摄像头呼吸灯/智能电源状态灯/Venus 硬件编解码/音频/功耗监控方案**。
 
 > **重要合规声明（版权与固件边界）**  
 > 本仓库严格遵循上游 [`ccc007ccc/linux-sm8250-xiaomi-lmi`](https://github.com/ccc007ccc/linux-sm8250-xiaomi-lmi) 与 [`iurd/lmi-postmarketos`](https://github.com/iurd/lmi-postmarketos) 的协议边界：  
 > - **不分发任何高通/小米闭源私有固件**（如 `a650_zap.*`、`adsp.mbn`、`venus.mbn`、`cdsp.mbn`、`slpi.mbn`、`htbtfw*`、`htnv*`、`ath11k` 私有 blob、`wlan_mac.bin`、`tfa98xx.cnt`）  
 > - **不分发原厂分区备份**（`stock-boot.img`、`stock-dtbo.img`、`stock-recovery.img`、`stock-vbmeta.img`）及含个人密钥的 rootfs  
-> - GitHub Release `v1.0.0` 仅提供 **100% 纯净无私有固件** 的 GPL-2.0 主线内核、6GB DTB 与纯净 initramfs（`CLEAN_INITRAMFS_FIRMWARE_FILES=0`），所有闭源固件均需通过本仓库脚本从**你自己手机**的分区中提取并注入。  
+> - GitHub Release `v1.0.1` 仅提供 **100% 纯净无私有固件** 的 GPL-2.0 主线内核、6GB DTB 与纯净 initramfs（`CLEAN_INITRAMFS_FIRMWARE_FILES=0`），所有闭源固件均需通过本仓库脚本从**你自己手机**的分区中提取并注入。  
 > - 本仓库的脚本、配置、补丁与文档采用 MIT 许可证；Release 中的 Linux 内核镜像与设备树遵循 GPL-2.0。
 
 ---
@@ -45,7 +45,9 @@
 | Adreno 650 GPU + GMU | ✅ 正常 | GMU v2.1.8，6 档调频；需上游 `a650_sqe.fw` (≥ v95 / `0x112`) + 原机 `a650_zap` |
 | PM8150B 电量计 + 75% 限充 | ✅ 正常 | 依赖 `CONFIG_IIO=y` + `QCOM_SPMI_ADC5` + `lmi-power` |
 | 功耗与温度监控（`lmi-watt`） | ✅ 正常 | 实时读取电压/电流/瓦数/USB 输入功率/三路温度 |
-| 升降摄像头顶部呼吸灯（`lmi-led`） | ✅ 正常 | `/dev/i2c-9 @ 0x64` 艾为 `AW2015` 芯片，支持熄屏低功耗呼吸指示 |
+| 双升降摄像头呼吸灯（`lmi-led` + 智能电态） | ✅ 正常 | `/dev/i2c-9` + `/dev/i2c-16` 双 `AW2015`（ID `0x31` @ `0x64`）全受控；`lmi-led-statusd` 自动切换充放电/低电灯效 |
+| Qualcomm Venus 硬件视频编解码 | ✅ 正常 | 开机自动重绑 `aa00000.video-codec`，`/dev/video15`（编码器）与 `/dev/video16`（解码器）全通 |
+| PipeWire + `lmi` 音频（扬声器/听筒/麦克风） | ✅ 正常 | `lmi_speaker` / `lmi_earpiece` / `lmi_virtual_speaker` / `lmi_bottom_mic` / `lmi_top_mic` / `lmi_stereo_mic` 全通；实测扬声器发声 + 底麦录音有效（`rms=41.9, peak=426`） |
 | Docker / 容器内核支持 | ✅ 正常 | 已保留 `CGROUPS`、`NAMESPACES`、`OVERLAY_FS` 等容器必需特性 |
 | ADSP / CDSP / SLPI | ✅ 启动 | 开机后由 `lmi-post-root-rebind.service` 拉起 |
 | 蜂窝基带（通话/4G/5G） | ❌ 不支持 | 未适配 |
@@ -101,9 +103,9 @@ os_version=15.0.0, os_patch_level=2025-12
 1. **无外接键盘首登**：上游 DTS 默认带 `systemd.mask=serial-getty@ttyGS0.service`，且普通 `serial-getty@ttyGS0` 缺 `-L` 会卡在 CDC-ACM 的 DCD 载波等待。[`patches/initramfs-acm-ncm-getty.patch`](patches/initramfs-acm-ncm-getty.patch) 将 USB gadget 升级为符合 IAD 规范的 **CDC-ACM + CDC-NCM 复合设备**（`0xef/0x02/0x01`，若内核无 NCM 自动回退 ACM），并在 `switch_root` 前向 `/run/systemd/system/` 注入：
    - `lmi-acm-getty.service`：`agetty -L --noclear 115200 ttyGS0 vt100`
    - `lmi-usb-net.service`：自动拉起 `usb0` 并配置 `172.16.42.1/24`（同时在 NetworkManager 设为 unmanaged 防止抢管）
-2. **Wi-Fi 6 开机后重绑**：QCA6390（PCIe `0000:01:00.0`）在早期探测时 rootfs `/lib/firmware` 尚未挂载，需启用 [`rootfs-overlay/etc/systemd/system/lmi-post-root-rebind.service`](rootfs-overlay/etc/systemd/system/lmi-post-root-rebind.service) 在 `local-fs.target` 之后重新 bind `ath11k_pci` 并拉起处于 `offline` 状态的 remoteproc（ADSP/CDSP/SLPI）。
+2. **Wi-Fi 6 / Venus 硬编解码 / remoteproc 开机后重绑**：QCA6390（PCIe `0000:01:00.0`）与 Qualcomm Venus（`aa00000.video-codec`）在早期探测时 rootfs `/lib/firmware` 尚未挂载，需启用 [`rootfs-overlay/etc/systemd/system/lmi-post-root-rebind.service`](rootfs-overlay/etc/systemd/system/lmi-post-root-rebind.service) 在 `local-fs.target` 之后重新 bind `ath11k_pci`、拉起处于 `offline` 状态的 remoteproc（ADSP/CDSP/SLPI）并绑定 `qcom-venus`（生成 `/dev/video15` 与 `/dev/video16`）。
 3. **Adreno 650 SQE 版本要求**：从原厂提取的 `a650_sqe.fw` 为旧版（内核报错 `Have version 93 need at least 95`）。**正确组合**：从上游 [`linux-firmware`](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/qcom/) 获取新版 `a650_sqe.fw`（实测 `dw1=0x016dd112`，即 `0x112` / 十进制 `274`）与 `a650_gmu.bin`，**同时必须保留从自己手机提取的签名版 `qcom/sm8250/xiaomi/lmi/a650_zap.{mdt,b00,b01,b02,elf}`**（切勿用通用文件覆盖 `a650_zap`！）。
-4. **升降摄像头顶部呼吸灯（`AW2015`）**：反编译原厂 `stock-dtbo.img` 定位到 `aw2015@64`（`compatible = "awinic,aw2015_led"`，在主线 Linux 7.1 `sm8250.dtsi` 中需同时开启 `&gpi_dma2`、`&i2c9`、`&i2c16`，实机运行时挂载于 **`/dev/i2c-9 @ 0x64`**）。因主线无原生 `aw2015` 驱动，启用 `CONFIG_I2C_CHARDEV=y` 后通过 [`rootfs-overlay/usr/local/bin/lmi-led`](rootfs-overlay/usr/local/bin/lmi-led) 直接控制寄存器（`chip_id=0x31`）。
+4. **双升降摄像头顶部呼吸灯（双 `AW2015`）**：反编译原厂 `stock-dtbo.img`（entry 23）发现升降摄像头上共有 **2 颗独立 `AW2015`**（`compatible = "awinic,aw2015_led"`，分别位于 `qupv3_se9_i2c` / `a84000.i2c` 和 `qupv3_se16_i2c` / `888000.i2c`）。主线 Linux 7.1 `sm8250.dtsi` 默认未开启父节点 **`&qupv3_id_2` (`8c0000.geniqup`)**，且 `&gpi_dma2` 必须显式配置 **`qcom,gpi-ee-offset = <0x6000>;`**（与 `stock-boot.img` 一致），补齐后两颗芯片均在 **`/dev/i2c-9 @ 0x64`** 与 **`/dev/i2c-16 @ 0x64`** 识别（`chip_id=0x31`）。通过 [`rootfs-overlay/usr/local/bin/lmi-led`](rootfs-overlay/usr/local/bin/lmi-led) 自动扫描双总线统一控制，或启用 `lmi-led-statusd.service` 按电源状态自动变色。
 
 ---
 
@@ -120,15 +122,17 @@ os_version=15.0.0, os_patch_level=2025-12
 │   ├── inject-firmware.sh                   # ELF32/64 pil-squasher + 按 DTS 路径注入固件
 │   └── pack-boot-direct.sh                  # 标准 header v2 直启镜像打包与校验
 ├── rootfs-overlay/
-│   ├── usr/local/bin/lmi-led                # AW2015 升降摄像头呼吸灯 CLI
+│   ├── usr/local/bin/lmi-led                # 双 AW2015 升降摄像头呼吸灯 CLI（自动扫描 i2c-9/i2c-16）
 │   ├── usr/local/bin/lmi-watt               # 实时电压/电流/瓦数/三路温度监测 CLI
-│   ├── usr/local/sbin/lmi-post-root-rebind.sh
+│   ├── usr/local/sbin/lmi-led-statusd       # 智能电态灯效守护进程（充放电/低电自动切换）
+│   ├── usr/local/sbin/lmi-post-root-rebind.sh # Wi-Fi 6 / remoteproc / Venus 硬编解码自动重绑
 │   └── etc/
 │       ├── modprobe.d/lmi-blacklist-fastrpc.conf
 │       └── systemd/
 │           ├── zram-generator.conf
 │           └── system/
 │               ├── lmi-post-root-rebind.service
+│               ├── lmi-led-statusd.service
 │               └── lmi-headless-indicator.service
 ├── LICENSE
 ├── README.md
@@ -151,12 +155,13 @@ cd redmi-k30pro-arch-linux
 
 脚本会检查并打印你的实机 `memory@80000000`（请确认是 6GB 版再使用本仓库预编译 DTB），同时提取 `stock-boot.img`、`stock-dtbo.img`、`stock-recovery.img`、`stock-vbmeta.img` 与 `device-backup/firmware/`。**请妥善保管 `./device-backup/`，切勿公开上传。**
 
-### 步骤 2：下载 Release `v1.0.0` 纯净镜像并校验
+### 步骤 2：下载 Release `v1.0.1` 纯净镜像并校验
 
-从 [Releases `v1.0.0`](https://github.com/Shingbd/redmi-k30pro-arch-linux/releases/tag/v1.0.0) 下载：
-- `boot-mainline-direct-clean.img`（`17,752,064` bytes，SHA256：`80999f772a73e4a672af018768d130a1ca2ae14bd3101ec6eaec2dfbd69fac79`）
+从 [Releases `v1.0.1`](https://github.com/Shingbd/redmi-k30pro-arch-linux/releases/tag/v1.0.1) 下载（已包含 `qupv3_id_2` + `gpi_dma2` 双灯修复）：
+- `boot-mainline-direct-clean.img`（`17,752,064` bytes，SHA256：`9fcf5533cc771367dd4acef1eb15229170f0294089cbd93290afcb798344050a`）
 - `Image-slim-full-clean.gz`（`15,385,581` bytes，SHA256：`864e54b77e7a428918dee6c7b37047cd4d2cd948c3970c34e0d0a3374d933021`）
-- `sm8250-xiaomi-lmi-6gb.dtb`（`130,555` bytes，SHA256：`2f86a504d3e9e76d5d0a7d940c6545eacbfde947ec00f60b122d1e401ff019d9`）
+- `sm8250-xiaomi-lmi-6gb.dtb`（`130,567` bytes，SHA256：`26e1e7bc9693564c41c6b97a302ff3eb833a9087f5cf0e48a532a767b43d6b25`）
+- `initramfs-sm8250-xiaomi-lmi-clean.cpio.gz`（`2,096,074` bytes，SHA256：`23c1c116859261c7e379c1960ff3db78cb165138c9cbc89f817a5e174d4e15a7`）
 - `SHA256SUMS`
 
 ```bash
@@ -181,9 +186,9 @@ curl -fsSL https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmwa
 curl -fsSL https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/qcom/a650_gmu.bin \
   | sudo tee ./rootfs/lib/firmware/qcom/a650_gmu.bin >/dev/null
 
-# 4. 复制本仓库实测工具与 systemd 服务
+# 4. 复制本仓库实测工具与 systemd 服务（含双灯状态守护、Venus 自动重绑与开机熄屏）
 sudo cp -a ./rootfs-overlay/. ./rootfs/
-sudo chroot ./rootfs systemctl enable lmi-post-root-rebind.service lmi-headless-indicator.service
+sudo chroot ./rootfs systemctl enable lmi-post-root-rebind.service lmi-led-statusd.service lmi-headless-indicator.service
 
 # 5. 确保 /etc/fstab 使用 LABEL=ubuntu-rootfs（initramfs 默认扫描标签）
 echo 'LABEL=ubuntu-rootfs / ext4 defaults,noatime 0 1' | sudo tee ./rootfs/etc/fstab >/dev/null
@@ -251,13 +256,24 @@ fastboot reboot recovery
 
 ## 6. 实用工具使用指南
 
-### 升降摄像头顶部呼吸灯：`lmi-led`
+### 双升降摄像头呼吸灯：`lmi-led` 与 `lmi-led-statusd.service`
+`lmi-led` 会自动扫描所有 `/dev/i2c-*` 总线并同时控制两颗 `AW2015`（`/dev/i2c-9` 与 `/dev/i2c-16` @ `0x64`），也可通过 `--dev` 单独指定：
 ```bash
-sudo lmi-led breathe white 100   # 白色呼吸（headless 开机默认）
-sudo lmi-led breathe green 64    # 绿色呼吸
-sudo lmi-led on cyan 80          # 青色常亮
-sudo lmi-led status              # 查看 AW2015 寄存器状态
-sudo lmi-led off                 # 关闭指示灯
+sudo lmi-led status                          # 同时查看两颗 AW2015 寄存器状态
+sudo lmi-led breathe white 90                # 双灯白色呼吸
+sudo lmi-led --dev /dev/i2c-9 on cyan 80     # 单独控制 1 号灯青色常亮
+sudo lmi-led off                             # 关闭双灯
+```
+`lmi-led-statusd.service` 启用后自动按电源状态管理双灯：
+- **插电且电量 > 15%**：白色呼吸
+- **拔电且电量 > 20%**：黄色呼吸
+- **低电量（拔电 ≤ 20% 或任意状态 ≤ 15%）**：红灯常亮
+
+### Qualcomm Venus 硬件视频编解码与 PipeWire 音频
+开机后 `lmi-post-root-rebind.service` 会自动绑定 `aa00000.video-codec`：
+```bash
+v4l2-ctl --list-devices          # 可见 qcom-venus-encoder (/dev/video15) 与 qcom-venus-decoder (/dev/video16)
+wpctl status                     # PipeWire 可见 lmi_speaker / lmi_earpiece / lmi_virtual_speaker / lmi_bottom_mic / lmi_top_mic / lmi_stereo_mic
 ```
 
 ### 实时功耗与温度：`lmi-watt`
@@ -272,10 +288,10 @@ lmi-watt
 
 ### 电池限充与屏幕背光：`lmi-power`（来自上游 `sm8250-xiaomi-lmi-rootfs`）
 ```bash
-sudo lmi-power backlight off     # 关闭屏幕背光（配合 lmi-led 作为无头小主机）
+sudo lmi-power backlight off     # 关闭屏幕背光（配合 lmi-led-statusd 作为无头小主机）
 sudo lmi-power backlight on
 ```
-> `lmi-headless-indicator.service` 默认会在开机时自动关闭背光并点亮 AW2015 白色呼吸灯，如希望保留亮屏，执行 `sudo systemctl disable lmi-headless-indicator.service`。
+> `lmi-headless-indicator.service` 现在仅负责开机熄屏（`lmi-power backlight off`），双灯由 `lmi-led-statusd.service` 独立托管。如希望保留亮屏，执行 `sudo systemctl disable lmi-headless-indicator.service`。
 
 ---
 

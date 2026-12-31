@@ -11,3 +11,7 @@ for rp in /sys/class/remoteproc/remoteproc*; do
     echo start > "$rp/state" 2>/dev/null || true
   fi
 done
+# Bind Qualcomm Venus hardware video encoder/decoder after /lib/firmware is mounted
+if [ -d /sys/bus/platform/devices/aa00000.video-codec ] && [ ! -e /sys/bus/platform/devices/aa00000.video-codec/driver ]; then
+  echo aa00000.video-codec > /sys/bus/platform/drivers/qcom-venus/bind 2>/dev/null || true
+fi

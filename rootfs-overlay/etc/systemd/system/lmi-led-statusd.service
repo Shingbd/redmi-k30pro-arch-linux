@@ -1,0 +1,12 @@
+[Unit]
+Description=Redmi K30 Pro smart battery/charger AW2015 LED status daemon
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/lmi-led-statusd
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

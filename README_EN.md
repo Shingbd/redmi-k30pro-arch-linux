@@ -2,13 +2,13 @@
 
 [中文](README.md) | **English**
 
-A complete, battle-tested guide and toolkit for running **native mainline Linux 7.1 + Arch Linux ARM (`aarch64`)** on the **Redmi K30 Pro / POCO F2 Pro (codename `lmi`, Qualcomm SM8250 / Snapdragon 865)**. Includes the **6GB memory map patch, HyperOS 3 direct-boot packaging script, clean zero-proprietary-firmware prebuilt images (Release `v1.0.0`), automated firmware extraction/injection scripts, and live-tested power, wattage, and pop-up camera breathing LED utilities**.
+A complete, battle-tested guide and toolkit for running **native mainline Linux 7.1 + Arch Linux ARM (`aarch64`)** on the **Redmi K30 Pro / POCO F2 Pro (codename `lmi`, Qualcomm SM8250 / Snapdragon 865)**. Includes the **6GB memory map patch, HyperOS 3 direct-boot packaging script, clean zero-proprietary-firmware prebuilt images (Release `v1.0.1`), automated firmware extraction/injection scripts, and live-tested dual pop-up camera breathing LEDs, smart power status daemon, Venus HW video codec, audio, and power monitoring utilities**.
 
 > **Compliance & Firmware Boundary Notice**  
 > This repository strictly follows the licensing and redistribution boundaries of upstream [`ccc007ccc/linux-sm8250-xiaomi-lmi`](https://github.com/ccc007ccc/linux-sm8250-xiaomi-lmi) and [`iurd/lmi-postmarketos`](https://github.com/iurd/lmi-postmarketos):  
 > - **No proprietary Qualcomm/Xiaomi firmware is distributed** (no `a650_zap.*`, `adsp.mbn`, `venus.mbn`, `cdsp.mbn`, `slpi.mbn`, `htbtfw*`, `htnv*`, `ath11k` blobs, `wlan_mac.bin`, or `tfa98xx.cnt`).  
 > - **No stock partition dumps** (`stock-boot.img`, `stock-dtbo.img`, `stock-recovery.img`, `stock-vbmeta.img`) and no rootfs containing personal keys or firmware are distributed.  
-> - GitHub Release `v1.0.0` only provides **100% clean, zero-proprietary-firmware** GPL-2.0 mainline kernel images, the 6GB DTB, and a clean initramfs (`CLEAN_INITRAMFS_FIRMWARE_FILES=0`). Extract closed-source firmware from **your own phone** using the scripts in this repo.  
+> - GitHub Release `v1.0.1` only provides **100% clean, zero-proprietary-firmware** GPL-2.0 mainline kernel images, the 6GB DTB, and a clean initramfs (`CLEAN_INITRAMFS_FIRMWARE_FILES=0`). Extract closed-source firmware from **your own phone** using the scripts in this repo.  
 > - Scripts, configs, patches, and documentation in this repository are licensed under the MIT License; kernel images and device trees in Releases are licensed under GPL-2.0.
 
 ---
@@ -45,7 +45,9 @@ A complete, battle-tested guide and toolkit for running **native mainline Linux 
 | Adreno 650 GPU + GMU | ✅ Working | GMU v2.1.8, 6 OPPs; pair upstream `a650_sqe.fw` (≥ v95 / `0x112`) with device-signed `a650_zap` |
 | PM8150B Fuel Gauge + 75% Charge Limit | ✅ Working | Requires `CONFIG_IIO=y` + `QCOM_SPMI_ADC5` + `lmi-power` |
 | Power & Thermal Monitor (`lmi-watt`) | ✅ Working | Live battery V/I/W, USB input wattage, CPU/battery/PMIC temps |
-| Pop-up Camera Breathing LED (`lmi-led`) | ✅ Working | Awinic `AW2015` on `/dev/i2c-9 @ 0x64`, low-power headless indicator |
+| Dual Pop-up Camera Breathing LEDs (`lmi-led`) | ✅ Working | Both Awinic `AW2015` chips (`0x31 @ 0x64`) on `/dev/i2c-9` + `/dev/i2c-16`; smart battery/charger states via `lmi-led-statusd` |
+| Qualcomm Venus HW Video Codec | ✅ Working | Auto-bound `aa00000.video-codec` exposing `/dev/video15` (`qcom-venus-encoder`) & `/dev/video16` (`qcom-venus-decoder`) |
+| PipeWire + `lmi` Audio (Speakers / Mic) | ✅ Working | `lmi_speaker`, `lmi_earpiece`, `lmi_virtual_speaker`, `lmi_bottom_mic`, `lmi_top_mic`, `lmi_stereo_mic`; verified playback + bottom mic capture (`rms=41.9, peak=426`) |
 | Docker / Container Kernel Support | ✅ Working | `CGROUPS`, `NAMESPACES`, `OVERLAY_FS` kept enabled |
 | ADSP / CDSP / SLPI | ✅ Started | Brought online by `lmi-post-root-rebind.service` |
 | Cellular Modem (Calls / 4G / 5G) | ❌ Unsupported | Not adapted |
@@ -101,9 +103,9 @@ os_version=15.0.0, os_patch_level=2025-12
 1. **Headless first login (no USB keyboard needed):** Upstream DTS masks `serial-getty@ttyGS0.service`, and stock `serial-getty@ttyGS0` lacks `-L` (stalling on CDC-ACM DCD). [`patches/initramfs-acm-ncm-getty.patch`](patches/initramfs-acm-ncm-getty.patch) configures an IAD-compliant **CDC-ACM + CDC-NCM composite USB gadget** (`0xef/0x02/0x01`, silently falling back to ACM-only if NCM is unavailable) and injects two runtime systemd units into `/run/systemd/system/` before `switch_root`:
    - `lmi-acm-getty.service`: `agetty -L --noclear 115200 ttyGS0 vt100`
    - `lmi-usb-net.service`: brings up `usb0` with `172.16.42.1/24` (marked unmanaged for NetworkManager)
-2. **Post-root Wi-Fi 6 rebind:** QCA6390 (`0000:01:00.0`) probes before `/lib/firmware` is mounted. [`rootfs-overlay/etc/systemd/system/lmi-post-root-rebind.service`](rootfs-overlay/etc/systemd/system/lmi-post-root-rebind.service) rebinds `ath11k_pci` after `local-fs.target` and starts any `offline` remoteprocs (ADSP/CDSP/SLPI).
+2. **Post-root Wi-Fi 6 / Venus / remoteproc rebind:** QCA6390 (`0000:01:00.0`) and Qualcomm Venus (`aa00000.video-codec`) probe before `/lib/firmware` is mounted. [`rootfs-overlay/etc/systemd/system/lmi-post-root-rebind.service`](rootfs-overlay/etc/systemd/system/lmi-post-root-rebind.service) rebinds `ath11k_pci`, starts any `offline` remoteprocs (ADSP/CDSP/SLPI), and binds `qcom-venus` (`/dev/video15` & `/dev/video16`) after `local-fs.target`.
 3. **Adreno 650 SQE version mismatch:** Stock `a650_sqe.fw` triggers `Have version 93 need at least 95` on Linux 7.1. **Working combination:** fetch upstream `a650_sqe.fw` (tested `dw1=0x016dd112`, i.e., `0x112` / decimal `274`) and `a650_gmu.bin` from [`linux-firmware`](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/qcom/), while **keeping your device-signed `qcom/sm8250/xiaomi/lmi/a650_zap.{mdt,b00,b01,b02,elf}`** intact (never overwrite `a650_zap`!).
-4. **Pop-up camera breathing LED (`AW2015`):** Decompiling `stock-dtbo.img` locates `aw2015@64` (`compatible = "awinic,aw2015_led"`). Enabling `&gpi_dma2`, `&i2c9`, and `&i2c16` in mainline Linux 7.1 exposes it at **`/dev/i2c-9 @ 0x64`**. With no mainline `aw2015` driver, `CONFIG_I2C_CHARDEV=y` allows [`rootfs-overlay/usr/local/bin/lmi-led`](rootfs-overlay/usr/local/bin/lmi-led) to drive its registers directly (`chip_id=0x31`).
+4. **Dual pop-up camera breathing LEDs (two `AW2015` chips):** Decompiling `stock-dtbo.img` (entry 23) shows **two separate `AW2015` controllers** (`compatible = "awinic,aw2015_led"`) on `qupv3_se9_i2c` (`a84000.i2c`) and `qupv3_se16_i2c` (`888000.i2c`). Mainline `sm8250.dtsi` leaves parent **`&qupv3_id_2` (`8c0000.geniqup`)** disabled, and `&gpi_dma2` requires **`qcom,gpi-ee-offset = <0x6000>;`** (matching `stock-boot.img`). With both fixed, both chips enumerate cleanly at **`/dev/i2c-9 @ 0x64`** and **`/dev/i2c-16 @ 0x64`** (`chip_id=0x31`). [`rootfs-overlay/usr/local/bin/lmi-led`](rootfs-overlay/usr/local/bin/lmi-led) auto-scans all `/dev/i2c-*` buses, and `lmi-led-statusd.service` drives smart power-state colors.
 
 ---
 
@@ -120,15 +122,17 @@ os_version=15.0.0, os_patch_level=2025-12
 │   ├── inject-firmware.sh                   # ELF32/64 pil-squasher + DTS-aligned firmware injector
 │   └── pack-boot-direct.sh                  # Standard header v2 direct-boot packer & verifier
 ├── rootfs-overlay/
-│   ├── usr/local/bin/lmi-led                # AW2015 pop-up camera breathing LED CLI
+│   ├── usr/local/bin/lmi-led                # Dual AW2015 breathing LED CLI (auto-scans i2c-9/i2c-16)
 │   ├── usr/local/bin/lmi-watt               # Live voltage/current/wattage/thermal CLI
-│   ├── usr/local/sbin/lmi-post-root-rebind.sh
+│   ├── usr/local/sbin/lmi-led-statusd       # Smart battery/charger LED status daemon
+│   ├── usr/local/sbin/lmi-post-root-rebind.sh # Rebinds Wi-Fi 6, remoteprocs & Venus video codec
 │   └── etc/
 │       ├── modprobe.d/lmi-blacklist-fastrpc.conf
 │       └── systemd/
 │           ├── zram-generator.conf
 │           └── system/
 │               ├── lmi-post-root-rebind.service
+│               ├── lmi-led-statusd.service
 │               └── lmi-headless-indicator.service
 ├── LICENSE
 ├── README.md
@@ -151,12 +155,12 @@ cd redmi-k30pro-arch-linux
 
 Verify the printed `memory@80000000` matches the 6GB layout before using the prebuilt DTB. **Keep `./device-backup/` private — never upload it publicly.**
 
-### Step 2: Download & Verify Release `v1.0.0`
+### Step 2: Download & Verify Release `v1.0.1`
 
-Download from [Releases `v1.0.0`](https://github.com/Shingbd/redmi-k30pro-arch-linux/releases/tag/v1.0.0):
-- `boot-mainline-direct-clean.img` (`17,752,064` bytes, SHA256: `80999f772a73e4a672af018768d130a1ca2ae14bd3101ec6eaec2dfbd69fac79`)
+Download from [Releases `v1.0.1`](https://github.com/Shingbd/redmi-k30pro-arch-linux/releases/tag/v1.0.1) (includes the `qupv3_id_2` + `gpi_dma2` dual-LED fix):
+- `boot-mainline-direct-clean.img` (`17,752,064` bytes, SHA256: `9fcf5533cc771367dd4acef1eb15229170f0294089cbd93290afcb798344050a`)
 - `Image-slim-full-clean.gz` (`15,385,581` bytes, SHA256: `864e54b77e7a428918dee6c7b37047cd4d2cd948c3970c34e0d0a3374d933021`)
-- `sm8250-xiaomi-lmi-6gb.dtb` (`130,555` bytes, SHA256: `2f86a504d3e9e76d5d0a7d940c6545eacbfde947ec00f60b122d1e401ff019d9`)
+- `sm8250-xiaomi-lmi-6gb.dtb` (`130,567` bytes, SHA256: `26e1e7bc9693564c41c6b97a302ff3eb833a9087f5cf0e48a532a767b43d6b25`)
 - `initramfs-sm8250-xiaomi-lmi-clean.cpio.gz` (`2,096,074` bytes, SHA256: `23c1c116859261c7e379c1960ff3db78cb165138c9cbc89f817a5e174d4e15a7`)
 - `SHA256SUMS`
 
@@ -182,9 +186,9 @@ curl -fsSL https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmwa
 curl -fsSL https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/qcom/a650_gmu.bin \
   | sudo tee ./rootfs/lib/firmware/qcom/a650_gmu.bin >/dev/null
 
-# 4. Install live-tested overlay utilities & systemd units
+# 4. Install live-tested overlay utilities & systemd units (dual LED daemon, Venus rebind, screen-off)
 sudo cp -a ./rootfs-overlay/. ./rootfs/
-sudo chroot ./rootfs systemctl enable lmi-post-root-rebind.service lmi-headless-indicator.service
+sudo chroot ./rootfs systemctl enable lmi-post-root-rebind.service lmi-led-statusd.service lmi-headless-indicator.service
 
 # 5. Ensure /etc/fstab matches the initramfs default root label
 echo 'LABEL=ubuntu-rootfs / ext4 defaults,noatime 0 1' | sudo tee ./rootfs/etc/fstab >/dev/null
@@ -251,13 +255,24 @@ Arch Linux ARM boots to a login prompt in ~8 seconds!
 
 ## 6. Utility Usage
 
-### Pop-up Camera Breathing LED: `lmi-led`
+### Dual Pop-up Camera Breathing LEDs: `lmi-led` & `lmi-led-statusd.service`
+`lmi-led` automatically scans all `/dev/i2c-*` buses and drives both `AW2015` chips (`/dev/i2c-9` and `/dev/i2c-16` @ `0x64`), or target one with `--dev`:
 ```bash
-sudo lmi-led breathe white 100   # White breathing (default headless boot state)
-sudo lmi-led breathe green 64    # Green breathing
-sudo lmi-led on cyan 80          # Steady cyan
-sudo lmi-led status              # Read AW2015 chip_id / GCR / LEDEN / PAT_RUN
-sudo lmi-led off                 # Disable LED
+sudo lmi-led status                          # Check both AW2015 chips
+sudo lmi-led breathe white 90                # White breathing on both LEDs
+sudo lmi-led --dev /dev/i2c-9 on cyan 80     # Steady cyan on LED #1 only
+sudo lmi-led off                             # Turn both LEDs off
+```
+When enabled, `lmi-led-statusd.service` updates both LEDs automatically:
+- **Plugged in (> 15%)**: white breathing
+- **Unplugged (> 20%)**: yellow breathing
+- **Low battery (≤ 20% unplugged, or ≤ 15%)**: steady red
+
+### Qualcomm Venus HW Video Codec & PipeWire Audio
+`lmi-post-root-rebind.service` automatically binds `aa00000.video-codec` after boot:
+```bash
+v4l2-ctl --list-devices          # Lists qcom-venus-encoder (/dev/video15) and qcom-venus-decoder (/dev/video16)
+wpctl status                     # PipeWire exposes lmi_speaker, lmi_earpiece, lmi_virtual_speaker, lmi_bottom_mic, lmi_top_mic, lmi_stereo_mic
 ```
 
 ### Live Power & Thermals: `lmi-watt`
@@ -275,7 +290,7 @@ lmi-watt
 sudo lmi-power backlight off     # Turn screen off for headless server use
 sudo lmi-power backlight on
 ```
-> `lmi-headless-indicator.service` turns the backlight off and starts the white AW2015 breathing LED at boot. Run `sudo systemctl disable lmi-headless-indicator.service` if you want the screen to stay on.
+> `lmi-headless-indicator.service` now handles screen-off only (`lmi-power backlight off`), while `lmi-led-statusd.service` manages both LEDs. Run `sudo systemctl disable lmi-headless-indicator.service` if you want the screen to stay on.
 
 ---
 

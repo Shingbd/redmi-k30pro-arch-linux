@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Redmi K30 Pro (lmi) pop-up camera AW2015 indicator LED controller (/dev/i2c-9 @ 0x64)."""
-import fcntl, os, sys, time
+"""Redmi K30 Pro (lmi) dual AW2015 pop-up camera indicator LED controller."""
+import fcntl, glob, os, sys, time
 
-I2C_DEV = "/dev/i2c-9"
 I2C_ADDR = 0x64
 I2C_SLAVE = 0x0703
 
-# Channel mapping (AW2015 3 channels: 0, 1, 2)
 COLORS = {
     "red":    (1, 0, 0),
     "green":  (0, 1, 0),
@@ -24,72 +22,92 @@ def i2c_read(fd, reg):
     os.write(fd, bytes([reg & 0xFF]))
     return os.read(fd, 1)[0]
 
-def main():
-    args = sys.argv[1:]
-    mode = args[0] if args else "breathe"
-    color = args[1] if len(args) > 1 else "green"
-    brightness = int(args[2]) if len(args) > 2 else 64
-    brightness = max(1, min(255, brightness))
+def find_aw2015_buses():
+    found = []
+    for dev in sorted(glob.glob("/dev/i2c-*")):
+        fd = None
+        try:
+            fd = os.open(dev, os.O_RDWR)
+            fcntl.ioctl(fd, I2C_SLAVE, I2C_ADDR)
+            if i2c_read(fd, 0x00) == 0x31:
+                found.append(dev)
+        except Exception:
+            pass
+        finally:
+            if fd is not None:
+                try: os.close(fd)
+                except Exception: pass
+    return found
 
-    fd = os.open(I2C_DEV, os.O_RDWR)
+def apply_one(dev, mode, color, brightness):
+    fd = os.open(dev, os.O_RDWR)
     try:
         fcntl.ioctl(fd, I2C_SLAVE, I2C_ADDR)
         chip_id = i2c_read(fd, 0x00)
         if chip_id != 0x31:
-            raise SystemExit(f"Unexpected AW2015 chip ID: {hex(chip_id)}")
+            raise SystemExit(f"{dev}: unexpected AW2015 chip ID {hex(chip_id)}")
 
         if mode == "status":
-            print(f"AW2015 chip_id={hex(chip_id)} GCR={hex(i2c_read(fd, 0x01))} LEDEN={hex(i2c_read(fd, 0x07))} PAT_RUN={hex(i2c_read(fd, 0x09))}")
+            print(f"{dev}: AW2015 chip_id={hex(chip_id)} GCR={hex(i2c_read(fd, 0x01))} LEDEN={hex(i2c_read(fd, 0x07))} PAT_RUN={hex(i2c_read(fd, 0x09))}")
             return
 
-        # Soft reset
         i2c_write(fd, 0x00, 0x55)
         time.sleep(0.01)
 
         if mode == "off":
             i2c_write(fd, 0x07, 0x00)
-            i2c_write(fd, 0x01, 0x02)  # chip disable, charge disable
-            print("lmi-led: off")
+            i2c_write(fd, 0x01, 0x02)
+            print(f"{dev}: off")
             return
 
-        rgb = COLORS.get(color, COLORS["green"])
+        rgb = COLORS.get(color, COLORS["white"])
         mask = (rgb[0] << 0) | (rgb[1] << 1) | (rgb[2] << 2)
-
-        # Enable chip (CHIPEN=1 | CHARGE_DISABLE=1 -> 0x03)
         i2c_write(fd, 0x01, 0x03)
-        i2c_write(fd, 0x03, 0x01)  # IMAX = 6.375mA (gentle, low power)
+        i2c_write(fd, 0x03, 0x01)
 
         if mode == "on":
             for ch in range(3):
                 if (mask >> ch) & 1:
-                    i2c_write(fd, 0x04 + ch, 0x00)       # manual ON mode
-                    i2c_write(fd, 0x10 + ch, brightness) # ILED current
-                    i2c_write(fd, 0x1C + ch, 0xFF)       # PWM 100%
+                    i2c_write(fd, 0x04 + ch, 0x00)
+                    i2c_write(fd, 0x10 + ch, brightness)
+                    i2c_write(fd, 0x1C + ch, 0xFF)
             i2c_write(fd, 0x08, 0x00)
             i2c_write(fd, 0x07, mask)
-            print(f"lmi-led: steady on color={color} mask={hex(mask)} brightness={brightness}")
+            print(f"{dev}: steady on color={color} brightness={brightness}")
         elif mode == "breathe":
             for ch in range(3):
                 if (mask >> ch) & 1:
-                    i2c_write(fd, 0x04 + ch, 0x01)       # breathe mode
-                    i2c_write(fd, 0x10 + ch, brightness) # ILED_1
-                    i2c_write(fd, 0x1C + ch, 0xFF)       # PWM
-                    # T1: rise=6 (1.04s), hold=2 (0.26s)
+                    i2c_write(fd, 0x04 + ch, 0x01)
+                    i2c_write(fd, 0x10 + ch, brightness)
+                    i2c_write(fd, 0x1C + ch, 0xFF)
                     i2c_write(fd, 0x30 + ch * 5, (6 << 4) | 2)
-                    # T2: fall=6 (1.04s), off=6 (1.04s)
                     i2c_write(fd, 0x31 + ch * 5, (6 << 4) | 6)
-                    # T3: slot=0, delay=0
                     i2c_write(fd, 0x32 + ch * 5, 0x00)
-                    # T4: continuous repeat
                     i2c_write(fd, 0x33 + ch * 5, 0x00)
-            i2c_write(fd, 0x08, 0x08 if bin(mask).count("1") > 1 else 0x00)  # sync if multi-channel
+            i2c_write(fd, 0x08, 0x08 if bin(mask).count("1") > 1 else 0x00)
             i2c_write(fd, 0x07, mask)
             i2c_write(fd, 0x09, mask)
-            print(f"lmi-led: breathing color={color} mask={hex(mask)} brightness={brightness}")
+            print(f"{dev}: breathing color={color} brightness={brightness}")
         else:
-            raise SystemExit("Usage: lmi-led [breathe|on|off|status] [red|green|blue|cyan|yellow|purple|white] [1..255]")
+            raise SystemExit("Usage: lmi-led [--dev /dev/i2c-X] [breathe|on|off|status] [red|green|blue|cyan|yellow|purple|white] [1..255]")
     finally:
         os.close(fd)
+
+def main():
+    args = sys.argv[1:]
+    target_dev = None
+    if len(args) >= 2 and args[0] == "--dev":
+        target_dev = args[1]
+        args = args[2:]
+    mode = args[0] if args else "breathe"
+    color = args[1] if len(args) > 1 else "white"
+    brightness = max(1, min(255, int(args[2]) if len(args) > 2 else 80))
+
+    devs = [target_dev] if target_dev else find_aw2015_buses()
+    if not devs:
+        raise SystemExit("No AW2015 chip (0x31 @ 0x64) found on any /dev/i2c-* bus")
+    for d in devs:
+        apply_one(d, mode, color, brightness)
 
 if __name__ == "__main__":
     main()
