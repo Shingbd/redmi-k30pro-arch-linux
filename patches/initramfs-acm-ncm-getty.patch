@@ -1,0 +1,121 @@
+diff --git a/init b/init
+index 70e4dea..151590f 100755
+--- a/init
++++ b/init
+@@ -121,24 +121,46 @@ setup_acm_gadget() {
+     return 1
+   }
+ 
++  NCM_OK=0
++  if mkdir -p "$G/functions/ncm.usb0" 2>/dev/null; then
++    echo "02:4c:6d:69:00:01" > "$G/functions/ncm.usb0/dev_addr" 2>/dev/null || true
++    echo "02:4c:6d:69:00:02" > "$G/functions/ncm.usb0/host_addr" 2>/dev/null || true
++    NCM_OK=1
++  fi
++
+   echo 0x1d6b > "$G/idVendor" 2>/dev/null || true
+   echo 0x0104 > "$G/idProduct" 2>/dev/null || true
+   echo 0x0200 > "$G/bcdUSB" 2>/dev/null || true
+   echo 0x0100 > "$G/bcdDevice" 2>/dev/null || true
+-  echo 0x02 > "$G/bDeviceClass" 2>/dev/null || true
+-  echo 0x00 > "$G/bDeviceSubClass" 2>/dev/null || true
+-  echo 0x00 > "$G/bDeviceProtocol" 2>/dev/null || true
++  if [ "$NCM_OK" = 1 ]; then
++    echo 0xef > "$G/bDeviceClass" 2>/dev/null || true
++    echo 0x02 > "$G/bDeviceSubClass" 2>/dev/null || true
++    echo 0x01 > "$G/bDeviceProtocol" 2>/dev/null || true
++    echo "ACM+NCM composite" > "$G/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
++  else
++    echo 0x02 > "$G/bDeviceClass" 2>/dev/null || true
++    echo 0x00 > "$G/bDeviceSubClass" 2>/dev/null || true
++    echo 0x00 > "$G/bDeviceProtocol" 2>/dev/null || true
++    echo "ACM serial" > "$G/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
++  fi
+   echo 11525f89 > "$G/strings/0x409/serialnumber" 2>/dev/null || true
+   echo lmi > "$G/strings/0x409/manufacturer" 2>/dev/null || true
+   echo "LMI Ubuntu ACM" > "$G/strings/0x409/product" 2>/dev/null || true
+-  echo "ACM serial" > "$G/configs/c.1/strings/0x409/configuration" 2>/dev/null || true
+   ln -s "$G/functions/acm.usb0" "$G/configs/c.1/acm.usb0" 2>/dev/null || true
++  if [ "$NCM_OK" = 1 ]; then
++    ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/ncm.usb0" 2>/dev/null || {
++      NCM_OK=0
++      echo 0x02 > "$G/bDeviceClass" 2>/dev/null || true
++      echo 0x00 > "$G/bDeviceSubClass" 2>/dev/null || true
++      echo 0x00 > "$G/bDeviceProtocol" 2>/dev/null || true
++    }
++  fi
+ 
+   echo "$UDC" > "$G/UDC" 2>/tmp/acm-udc-bind.err || {
+     log_msg "acm_gadget_bind_failed udc=$UDC err=$(cat /tmp/acm-udc-bind.err 2>/dev/null)"
+     return 1
+   }
+-  log_msg "acm_gadget_bound udc=$UDC vid=1d6b pid=0104"
++  log_msg "acm_gadget_bound udc=$UDC vid=1d6b pid=0104 ncm=$NCM_OK"
+ 
+   I=0
+   while [ "$I" -lt 10 ]; do
+@@ -1198,10 +1220,64 @@ else
+   log_msg "uvc_demand_install_failed"
+ fi
+ 
++install_usb_console_and_net_units() {
++  mkdir -p /run/systemd/system/multi-user.target.wants /run/NetworkManager/conf.d 2>/dev/null || true
++
++  # Avoid stock serial-getty@ttyGS0.service colliding with lmi-acm-getty.service
++  ln -sf /dev/null /run/systemd/system/serial-getty@ttyGS0.service 2>/dev/null || true
++
++  cat > /run/systemd/system/lmi-acm-getty.service <<'EOF'
++[Unit]
++Description=LMI USB ACM Serial Getty (ttyGS0, local-line)
++ConditionPathExists=/dev/ttyGS0
++After=systemd-user-sessions.service
++
++[Service]
++Type=simple
++ExecStart=-/sbin/agetty -L --noclear 115200 ttyGS0 vt100
++Restart=always
++RestartSec=2
++StandardInput=tty
++StandardOutput=tty
++TTYPath=/dev/ttyGS0
++TTYReset=yes
++TTYVHangup=yes
++
++[Install]
++WantedBy=multi-user.target
++EOF
++  ln -sf ../lmi-acm-getty.service /run/systemd/system/multi-user.target.wants/lmi-acm-getty.service 2>/dev/null || true
++
++  cat > /run/systemd/system/lmi-usb-net.service <<'EOF'
++[Unit]
++Description=LMI USB NCM Network (usb0 172.16.42.1/24)
++ConditionPathExists=/sys/class/net/usb0
++After=network-pre.target
++Before=network.target sshd.service
++
++[Service]
++Type=oneshot
++RemainAfterExit=yes
++ExecStart=/bin/sh -c "ip link set usb0 up && ip addr replace 172.16.42.1/24 dev usb0"
++
++[Install]
++WantedBy=multi-user.target
++EOF
++  ln -sf ../lmi-usb-net.service /run/systemd/system/multi-user.target.wants/lmi-usb-net.service 2>/dev/null || true
++
++  cat > /run/NetworkManager/conf.d/99-lmi-usb0-unmanaged.conf <<'EOF'
++[keyfile]
++unmanaged-devices=interface-name:usb0
++EOF
++
++  log_msg "usb_console_net_units_ready"
++}
++
+ if [ "$UVC_DEMAND_UNIT_READY" = 1 ]; then
+   teardown_acm_gadget || true
+ else
+   log_msg "acm_gadget_keep reason=uvc_demand_not_ready"
++  install_usb_console_and_net_units || true
+ fi
+ 
+ mkdir -p "$NEWROOT/proc" "$NEWROOT/sys" "$NEWROOT/dev" "$NEWROOT/run" "$NEWROOT/tmp"

@@ -1,0 +1,12 @@
+[Unit]
+Description=Rebind QCA6390 Wi-Fi and start QCOM remoteprocs after rootfs mount
+After=local-fs.target
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lmi-post-root-rebind.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

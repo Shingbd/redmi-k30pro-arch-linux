@@ -1,0 +1,7 @@
+device-backup/
+artifacts/
+*.img
+*.dtb
+*.cpio.gz
+*.tar.gz
+.DS_Store

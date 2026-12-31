@@ -1,0 +1,70 @@
+--- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-lmi.dts
++++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-lmi.dts
+@@ -4,9 +4,11 @@
+ #include <dt-bindings/sound/qcom,q6afe.h>
+ #include <dt-bindings/sound/qcom,q6asm.h>
+ #include <dt-bindings/usb/pd.h>
++#include <dt-bindings/leds/common.h>
+ #include "sm8250.dtsi"
+ #include "pm8150.dtsi"
+ #include "pm8150b.dtsi"
++#include "pm8150l.dtsi"
+ 
+ / {
+ 	model = "Xiaomi Redmi K30 Pro / POCO F2 Pro (lmi)";
+@@ -27,7 +29,7 @@
+ 		ranges;
+ 
+ 		stdout-path = "serial0:115200n8";
+-		bootargs = "clk_ignore_unused pd_ignore_unused fw_devlink=off pstore.backend=ramoops androidboot.hardware=qcom earlycon=msm_geni_serial,0xa90000 console=tty0 consoleblank=0 systemd.mask=serial-getty@ttyGS0.service loglevel=4 kpti=off loop.max_part=7 lpm_levels.sleep_disabled=1 reboot=panic_warm swiotlb=2048 cgroup.memory=nokmem,nosocket msm_rtb.filter=0x237 service_locator.enable=1 drm_client_lib.active=fbdev fbcon=font:TER16x32";
++		bootargs = "clk_ignore_unused pd_ignore_unused fw_devlink=off pstore.backend=ramoops androidboot.hardware=qcom earlycon=msm_geni_serial,0xa90000 console=tty0 consoleblank=0 loglevel=4 kpti=off loop.max_part=7 lpm_levels.sleep_disabled=1 reboot=panic_warm swiotlb=2048 cgroup.memory=nokmem,nosocket msm_rtb.filter=0x237 service_locator.enable=1 drm_client_lib.active=fbdev fbcon=font:TER16x32";
+ 
+ 		framebuffer0: framebuffer@9c000000 {
+ 			compatible = "simple-framebuffer";
+@@ -58,9 +60,9 @@
+ 
+ 	memory@80000000 {
+ 		device_type = "memory";
+-		reg = <0x0 0x80000000 0x0 0x3bb00000>,
+-		      <0x0 0xc0000000 0x0 0xc0000000>,
+-		      <0x1 0x80000000 0x1 0x00000000>;
++		reg = <0x0 0x80000000 0x0 0x3cc00000>,
++		      <0x0 0xc0000000 0x0 0x80000000>,
++		      <0x1 0x40000000 0x0 0xc0000000>;
+ 	};
+ 
+ 	battery: battery {
+@@ -591,6 +593,33 @@
+ 	status = "okay";
+ };
+ 
++&gpi_dma2 {
++	status = "okay";
++};
++
++&i2c9 {
++	clock-frequency = <100000>;
++	status = "okay";
++};
++
++&i2c16 {
++	clock-frequency = <100000>;
++	status = "okay";
++};
++
++&pm8150l_flash {
++	status = "okay";
++
++	led-0 {
++		function = LED_FUNCTION_FLASH;
++		color = <LED_COLOR_ID_WHITE>;
++		led-sources = <1>, <2>;
++		led-max-microamp = <300000>;
++		flash-max-microamp = <1000000>;
++		flash-max-timeout-us = <1280000>;
++	};
++};
++
+ &i2c3 {
+ 	clock-frequency = <100000>;
+ 	status = "okay";

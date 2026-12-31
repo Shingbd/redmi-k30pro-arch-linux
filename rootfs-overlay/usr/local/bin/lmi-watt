@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Show real-time power, voltage, current, battery, and temperature on Redmi K30 Pro (lmi)."""
+from pathlib import Path
+
+def rd_int(p):
+    try: return int(Path(p).read_text().strip())
+    except: return None
+
+def rd_str(p):
+    try: return Path(p).read_text().strip()
+    except: return "N/A"
+
+bat = Path("/sys/class/power_supply/qcom-battery")
+chg = Path("/sys/class/power_supply/pm8150b-charger")
+iio = Path("/sys/bus/iio/devices/iio:device1")
+
+soc = rd_int(bat / "capacity")
+b_stat = rd_str(bat / "status")
+b_v = (rd_int(bat / "voltage_now") or 0) / 1e6
+b_i = (rd_int(bat / "current_now") or 0) / 1e6
+b_t = (rd_int(bat / "temp") or 0) / 10.0
+
+c_on = rd_int(chg / "online") or 0
+c_beh = rd_str(chg / "charge_behaviour")
+u_v = (rd_int(iio / "in_voltage_usbin_v_input") or 0) / 1e6
+u_i = (rd_int(chg / "current_now") or 0) / 1e6
+vph = (rd_int(iio / "in_voltage_vph_pwr_input") or 0) / 1e6
+cpu_t = (rd_int("/sys/class/thermal/thermal_zone1/temp") or 0) / 1000.0
+die_t = (rd_int(iio / "in_temp_die_temp_input") or 0) / 1000.0
+
+usb_w = u_v * u_i if c_on else 0.0
+bat_w = b_v * b_i
+
+print(f"电量: {soc}% ({b_stat}, 策略: {c_beh})")
+print(f"电池: {b_v:.3f} V  {b_i*1000:+.1f} mA  ({bat_w:+.2f} W, 负=放电/正=充电)")
+if c_on:
+    print(f"USB : {u_v:.3f} V  {u_i*1000:.1f} mA  (整机输入约 {usb_w:.2f} W, VPH={vph:.3f} V)")
+else:
+    print(f"USB : 未插电 (整机功耗约 {abs(bat_w):.2f} W)")
+print(f"温度: CPU {cpu_t:.1f}°C | 电池 {b_t:.1f}°C | PMIC {die_t:.1f}°C")
