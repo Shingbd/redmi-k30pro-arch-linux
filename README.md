@@ -1,5 +1,7 @@
 # Redmi K30 Pro / POCO F2 Pro (`lmi`) 原生主线 Arch Linux ARM 刷机指南
 
+**中文** | [English](README_EN.md)
+
 将 **Redmi K30 Pro / POCO F2 Pro（代号 `lmi`，高通 SM8250 / 骁龙 865）** 刷入原生主线 **Linux 7.1 + Arch Linux ARM (`aarch64`)** 的完整实战仓库，包含 **6GB 内存表补丁、HyperOS 3 bootloader 直启打包脚本、纯净无闭源固件预编译镜像（Release `v1.0.0`）、固件自动提取/注入脚本、以及实机验证过的电源/功耗/升降摄像头呼吸灯工具**。
 
 > **重要合规声明（版权与固件边界）**  
@@ -129,7 +131,8 @@ os_version=15.0.0, os_patch_level=2025-12
 │               ├── lmi-post-root-rebind.service
 │               └── lmi-headless-indicator.service
 ├── LICENSE
-└── README.md
+├── README.md
+└── README_EN.md
 ```
 
 ---
