@@ -1,0 +1,17 @@
+[Unit]
+Description=K30 Pro DSI status panel
+After=default.target k30-seatd.service
+Wants=k30-seatd.service
+# Keep the existing headless remote compositor independent.
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/user/1001
+Environment=SEATD_VTBOUND=0
+ExecStart=/home/shingbd/projects/k30-status-panel/session/start-panel.sh
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

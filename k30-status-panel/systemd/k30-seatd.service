@@ -1,0 +1,13 @@
+[Unit]
+Description=User seatd for the K30 DSI panel (no VT)
+Before=k30-status-panel.service
+
+[Service]
+Type=simple
+Environment=SEATD_VTBOUND=0
+ExecStart=/usr/bin/seatd -u shingbd -g video -l info
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
